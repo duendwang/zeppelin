@@ -4,6 +4,7 @@ volumes:
 services:
   mysql:
     image: mysql:8.0
+    restart: unless-stopped
     security_opt:
       - "no-new-privileges:true"
     environment:
@@ -12,9 +13,9 @@ services:
       MYSQL_USER: zeppelin
       MYSQL_PASSWORD: ${STANDALONE_MYSQL_PASSWORD?:Missing STANDALONE_MYSQL_PASSWORD}
     expose:
-      - ${STANDALONE_MYSQL_PORT:-:3306}
-    #ports:
-    #  - 127.0.0.1:${STANDALONE_MYSQL_PORT:?Missing STANDALONE_MYSQL_PORT}:3306
+      - 3306
+#    ports:
+#      - 127.0.0.1:${STANDALONE_MYSQL_PORT:?Missing STANDALONE_MYSQL_PORT}:3306
     # If you're upgrading from an older version, you can load your old database by switching the volumes below.
     # Then, take a database dump from the old database, switch the volumes back, and load the dump into the new database.
     volumes:
@@ -26,17 +27,20 @@ services:
       interval: 1s
       timeout: 5s
       retries: 60
+    networks:
+      - network
 
   nginx:
     build:
       context: .
       dockerfile: docker/production/nginx/Dockerfile
+    restart: unless-stopped
     security_opt:
       - "no-new-privileges:true"
     expose:
-      - "${STANDALONE_WEB_PORT:-80}"
-    #ports:
-    #  - "${STANDALONE_WEB_PORT:?Missing STANDALONE_WEB_PORT}:80"
+      - 80
+#    ports:
+#      - "${STANDALONE_WEB_PORT:?Missing STANDALONE_WEB_PORT}:80"
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.zeppelin.entrypoints=websecure"
@@ -58,14 +62,14 @@ services:
       #- "443"
     environment:
       PMA_HOST: mysql
-      PMA_ABSOLUTE_URI: https://${DOMAIN:?Missing DOMAIN}/phpmyadmin/
+      PMA_ABSOLUTE_URI: https://${DOMAIN:?Missing DOMAIN}/
       MYSQL_ROOT_PASSWORD: ${STANDALONE_MYSQL_ROOT_PASSWORD?:Missing STANDALONE_MYSQL_ROOT_PASSWORD}
       MYSQL_USER: zeppelin
       MYSQL_PASSWORD: ${STANDALONE_MYSQL_PASSWORD?:Missing STANDALONE_MYSQL_PASSWORD}
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.zeppelin-phpmyadmin.entrypoints=websecure"
-      - "traefik.http.routers.zeppelin-phpmyadmin.rule=Host(`$DOMAIN`) and PathPrefix(`/phpmyadmin`)"
+      - "traefik.http.routers.zeppelin-phpmyadmin.rule=Host(`phpmyadmin.$DOMAIN`)"
       - "traefik.http.routers.zeppelin-phpmyadmin.tls.certresolver=http-challenge"
     networks:
       - network
@@ -75,13 +79,13 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
+    security_opt:
+      - "no-new-privileges:true"
     build: &build
       context: .
       args:
         # Used at compile-time by dashboard
         API_URL:
-    security_opt:
-      - "no-new-privileges:true"
     environment: &env
       - NODE_ENV=production
       - DB_HOST=mysql
@@ -94,48 +98,57 @@ services:
       - .env
     working_dir: /zeppelin/backend
     command: ["npm", "run", "migrate-prod"]
+    networks:
+      - network
 
   api:
     depends_on:
       migrate:
         condition: service_completed_successfully
-    build: *build
-    restart: on-failure
     security_opt:
       - "no-new-privileges:true"
+    build: *build
+    restart: unless-stopped
     environment: *env
     env_file:
       - .env
     working_dir: /zeppelin/backend
     command: ["npm", "run", "start-api-prod"]
+    networks:
+      - network
 
   bot:
     depends_on:
       migrate:
         condition: service_completed_successfully
-    build: *build
-    restart: on-failure
     security_opt:
       - "no-new-privileges:true"
+    build: *build
+    restart: unless-stopped
     environment: *env
     env_file:
       - .env
     working_dir: /zeppelin/backend
     command: ["npm", "run", "start-bot-prod"]
-  
+    networks:
+      - network
+
   dashboard:
     depends_on:
       migrate:
         condition: service_completed_successfully
-    build: *build
-    restart: on-failure
     security_opt:
       - "no-new-privileges:true"
+    build: *build
+    restart: unless-stopped
     environment: *env
     env_file:
       - .env
     working_dir: /zeppelin/dashboard
     command: ["node", "serve.js"]
+    networks:
+      - network
+
 networks:
   network:
   traefik-proxy:
